@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="zh-Hant">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Model Bench</title>
+    <link rel="stylesheet" href="/src/styles.css" />
+  </head>
+  <body>
+    <nav>
+      <button data-tab="providers" class="active">Providers</button>
+      <button data-tab="run">Run</button>
+      <button data-tab="results">Results</button>
+    </nav>
+
+    <p id="store-error" class="error banner hidden"></p>
+
+    <section id="tab-providers" class="tab active">
+      <h2>Providers</h2>
+      <div class="provider-form">
+        <select id="preset">
+          <option value="">Custom</option>
+        </select>
+        <input id="p-name" placeholder="顯示名稱 (例如 GPT-4o)" />
+        <input id="p-base" placeholder="Base URL" />
+        <input id="p-key" type="password" placeholder="API Key" />
+        <input id="p-model" placeholder="Model ID" autocomplete="off" />
+        <button id="list-models" class="ghost">列出模型</button>
+      </div>
+      <div id="model-dropdown"></div>
+      <div class="provider-form">
+        <input id="p-price-in" type="number" step="any" min="0" placeholder="輸入 $/1M tok" />
+        <input id="p-price-out" type="number" step="any" min="0" placeholder="輸出 $/1M tok" />
+        <button id="fetch-price" class="ghost">抓 OpenRouter 價格</button>
+        <button id="add-provider">新增 Provider</button>
+        <button id="cancel-edit" class="ghost hidden">取消編輯</button>
+      </div>
+      <ul id="provider-list"></ul>
+    </section>
+
+    <section id="tab-run" class="tab">
+      <h2>Run</h2>
+      <div id="run-providers"></div>
+      <div class="provider-form">
+        <label class="field">題目
+          <select id="challenge">
+            <option value="">自訂 prompt</option>
+          </select>
+        </label>
+        <label class="field">主角
+          <input id="subject" />
+        </label>
+      </div>
+      <textarea id="prompt" rows="14" placeholder="把 benchmark prompt 貼在這裡"></textarea>
+      <div class="provider-form">
+        <label class="field">重複次數
+          <input id="run-repeat" type="number" min="1" max="20" step="1" value="1" />
+        </label>
+        <label class="field">max_tokens
+          <input id="run-max-tokens" type="number" min="1" step="1" placeholder="不送出" />
+        </label>
+        <label class="field">temperature
+          <input id="run-temperature" type="number" min="0" step="any" placeholder="不送出" />
+        </label>
+        <button id="run-btn">並行執行</button>
+        <button id="stop-all" class="danger hidden">全部停止</button>
+      </div>
+      <div id="run-output"></div>
+    </section>
+
+    <section id="tab-results" class="tab">
+      <h2>Results
+        <button id="export-csv" class="ghost">匯出 CSV</button>
+        <button id="export-json" class="ghost">匯出 JSON</button>
+        <button id="clear-results" class="ghost">清除紀錄</button>
+      </h2>
+      <div class="toolbar">
+        <div id="view-toggle" class="seg">
+          <button data-view="table" class="active">表格</button>
+          <button data-view="gallery">畫廊</button>
+        </div>
+        <select id="f-provider"><option value="">全部 Provider</option></select>
+        <select id="f-challenge"><option value="">全部題目</option></select>
+        <select id="f-status">
+          <option value="">全部狀態</option>
+          <option value="ok">成功</option>
+          <option value="failed">失敗 / 已取消</option>
+          <option value="rated">已評分</option>
+          <option value="unrated">未評分</option>
+        </select>
+        <input id="f-text" type="search" placeholder="搜尋 provider / model / prompt" />
+        <span id="f-count" class="muted"></span>
+      </div>
+      <table id="results-table">
+        <thead>
+          <tr><th data-sort="ts">時間</th><th data-sort="run_id">Run</th><th data-sort="repeat">#</th><th data-sort="status">狀態</th><th data-sort="provider">Provider</th><th data-sort="model">Model</th><th data-sort="ttft_ms">TTFT</th><th data-sort="first_content_ms">首內容</th><th data-sort="latency_ms">總耗時</th><th data-sort="prompt_tokens">in tok</th><th data-sort="completion_tokens">out tok</th><th data-sort="tps">tok/s</th><th data-sort="cost_usd">成本 USD</th><th data-sort="rating">評分</th><th data-sort="prompt">Prompt</th></tr>
+        </thead>
+        <tbody></tbody>
+      </table>
+      <div id="results-gallery" class="hidden"></div>
+      <div id="result-artifact"></div>
+      <pre id="result-detail"></pre>
+    </section>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
