@@ -336,10 +336,14 @@ fn apply_and_emit(
     let (reasoning_len, content_len) = (stream.reasoning.len(), stream.content.len());
     stream.apply(data, elapsed_ms)?;
     if stream.reasoning.len() > reasoning_len {
-        on_event(StreamEvent::Reasoning(stream.reasoning[reasoning_len..].to_string()));
+        on_event(StreamEvent::Reasoning(
+            stream.reasoning[reasoning_len..].to_string(),
+        ));
     }
     if stream.content.len() > content_len {
-        on_event(StreamEvent::Content(stream.content[content_len..].to_string()));
+        on_event(StreamEvent::Content(
+            stream.content[content_len..].to_string(),
+        ));
     }
     Ok(())
 }
@@ -379,7 +383,10 @@ async fn chat_nonstream(
         .as_str()
         .unwrap_or_default()
         .to_string();
-    let model = body["model"].as_str().unwrap_or(&provider.model).to_string();
+    let model = body["model"]
+        .as_str()
+        .unwrap_or(&provider.model)
+        .to_string();
     Ok(build_result(
         provider,
         Measured {
@@ -446,18 +453,20 @@ fn build_result(provider: &Provider, measured: Measured) -> ChatResult {
 
     // Window from the first output token when known, else whole-call average.
     // An estimated count is too rough to publish as a rate.
-    let gen_ms = ttft_ms.map(|t| latency_ms.saturating_sub(t)).unwrap_or(latency_ms);
+    let gen_ms = ttft_ms
+        .map(|t| latency_ms.saturating_sub(t))
+        .unwrap_or(latency_ms);
     let tps = completion_tokens
         .filter(|_| gen_ms > 0 && !tokens_estimated)
         .map(|t| t as f64 / (gen_ms as f64 / 1000.0));
 
     let cost_usd = match (prompt_tokens, completion_tokens) {
         (Some(pin), Some(pout))
-            if !tokens_estimated
-                && (provider.price_input > 0.0 || provider.price_output > 0.0) =>
+            if !tokens_estimated && (provider.price_input > 0.0 || provider.price_output > 0.0) =>
         {
-            Some(pin as f64 * provider.price_input / 1e6
-                + pout as f64 * provider.price_output / 1e6)
+            Some(
+                pin as f64 * provider.price_input / 1e6 + pout as f64 * provider.price_output / 1e6,
+            )
         }
         _ => None,
     };
@@ -599,7 +608,10 @@ mod tests {
         let cut = line.iter().position(|b| *b == 0xE6).unwrap() + 1;
         let mut decoder = SseDecoder::default();
         assert!(decoder.feed(&line[..cut]).is_empty());
-        assert_eq!(decoder.feed(&line[cut..]), vec!["{\"t\":\"測試\"}".to_string()]);
+        assert_eq!(
+            decoder.feed(&line[cut..]),
+            vec!["{\"t\":\"測試\"}".to_string()]
+        );
     }
 
     #[test]
@@ -614,11 +626,17 @@ mod tests {
     #[test]
     fn accumulator_times_reasoning_and_answer_separately() {
         let mut s = StreamAccumulator::default();
-        s.apply(r#"{"choices":[{"delta":{"role":"assistant","content":""}}]}"#, 5)
-            .unwrap();
+        s.apply(
+            r#"{"choices":[{"delta":{"role":"assistant","content":""}}]}"#,
+            5,
+        )
+        .unwrap();
         assert_eq!(s.ttft_ms, None);
-        s.apply(r#"{"choices":[{"delta":{"reasoning_content":"hmm"}}]}"#, 100)
-            .unwrap();
+        s.apply(
+            r#"{"choices":[{"delta":{"reasoning_content":"hmm"}}]}"#,
+            100,
+        )
+        .unwrap();
         s.apply(r#"{"choices":[{"delta":{"reasoning":"more"}}]}"#, 150)
             .unwrap();
         s.apply(r#"{"choices":[{"delta":{"content":"hi"}}]}"#, 900)
@@ -639,8 +657,11 @@ mod tests {
         assert!(err.contains("overloaded"), "{err}");
         let err = s.apply(r#"{"error":"plain text"}"#, 1).unwrap_err();
         assert!(err.contains("plain text"), "{err}");
-        s.apply(r#"{"error":null,"choices":[{"delta":{"content":"ok"}}]}"#, 1)
-            .unwrap();
+        s.apply(
+            r#"{"error":null,"choices":[{"delta":{"content":"ok"}}]}"#,
+            1,
+        )
+        .unwrap();
         assert_eq!(s.content, "ok");
     }
 
@@ -883,9 +904,15 @@ mod tests {
             max_tokens: Some(16),
             temperature: Some(0.0),
         };
-        let err = run_chat(&provider(&base), "hi", &params, Duration::from_secs(10), &|_| {})
-            .await
-            .unwrap_err();
+        let err = run_chat(
+            &provider(&base),
+            "hi",
+            &params,
+            Duration::from_secs(10),
+            &|_| {},
+        )
+        .await
+        .unwrap_err();
         assert!(err.contains("unsupported value"), "{err}");
         assert!(err.contains("max_tokens、temperature"), "{err}");
     }
@@ -911,8 +938,10 @@ mod tests {
             parameter_hint(reqwest::StatusCode::UNAUTHORIZED, &params),
             ""
         );
-        assert!(parameter_hint(reqwest::StatusCode::UNPROCESSABLE_ENTITY, &params)
-            .contains("max_tokens"));
+        assert!(
+            parameter_hint(reqwest::StatusCode::UNPROCESSABLE_ENTITY, &params)
+                .contains("max_tokens")
+        );
     }
 
     #[tokio::test]
@@ -967,9 +996,15 @@ mod tests {
         .await;
         let events = Mutex::new(Vec::new());
         let push = |e| events.lock().unwrap().push(e);
-        run_chat(&provider(&base), "hi", &ChatParams::default(), Duration::from_secs(10), &push)
-            .await
-            .unwrap();
+        run_chat(
+            &provider(&base),
+            "hi",
+            &ChatParams::default(),
+            Duration::from_secs(10),
+            &push,
+        )
+        .await
+        .unwrap();
         assert_eq!(
             *events.lock().unwrap(),
             vec![
@@ -1013,9 +1048,15 @@ mod tests {
             max_tokens: Some(16),
             temperature: Some(0.5),
         };
-        run_chat(&provider(&base), "hi", &params, Duration::from_secs(10), &|_| {})
-            .await
-            .unwrap();
+        run_chat(
+            &provider(&base),
+            "hi",
+            &params,
+            Duration::from_secs(10),
+            &|_| {},
+        )
+        .await
+        .unwrap();
         let sent: serde_json::Value = serde_json::from_str(&bodies.lock().unwrap()[0]).unwrap();
         assert_eq!(sent["max_tokens"], 16);
         assert_eq!(sent["temperature"], 0.5);

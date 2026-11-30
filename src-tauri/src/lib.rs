@@ -59,7 +59,11 @@ async fn send_chat(
         store.get(&provider_id).ok_or("provider not found")?
     };
     let (cancel_tx, cancel_rx) = oneshot::channel();
-    state.calls.lock().unwrap().insert(call_id.clone(), cancel_tx);
+    state
+        .calls
+        .lock()
+        .unwrap()
+        .insert(call_id.clone(), cancel_tx);
     // A closed channel (window reloaded) only loses the live view, not the result.
     let push = |event| {
         let _ = on_event.send(event);
@@ -185,6 +189,9 @@ mod tests {
         let explained = explain_withheld_key("HTTP 401".to_string(), true);
         assert!(explained.starts_with("HTTP 401"));
         assert!(explained.contains("重新輸入"));
-        assert_eq!(explain_withheld_key("HTTP 401".to_string(), false), "HTTP 401");
+        assert_eq!(
+            explain_withheld_key("HTTP 401".to_string(), false),
+            "HTTP 401"
+        );
     }
 }

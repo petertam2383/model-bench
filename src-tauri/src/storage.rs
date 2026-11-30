@@ -33,7 +33,9 @@ impl SecretStore for OsKeyring {
     }
 
     fn set(&self, id: &str, key: &str) -> Result<(), String> {
-        Self::entry(id)?.set_password(key).map_err(|e| e.to_string())
+        Self::entry(id)?
+            .set_password(key)
+            .map_err(|e| e.to_string())
     }
 
     fn delete(&self, id: &str) {
@@ -86,7 +88,11 @@ impl ProviderStore {
             .path()
             .app_config_dir()
             .map_err(|e| e.to_string())
-            .and_then(|dir| fs::create_dir_all(&dir).map(|_| dir).map_err(|e| e.to_string()));
+            .and_then(|dir| {
+                fs::create_dir_all(&dir)
+                    .map(|_| dir)
+                    .map_err(|e| e.to_string())
+            });
         match dir {
             Ok(dir) => Self::open(dir.join("providers.json"), Box::new(OsKeyring)),
             Err(e) => Self {
@@ -429,7 +435,10 @@ mod tests {
             if *self.refuse_set.lock().unwrap() {
                 return Err("keyring unavailable".to_string());
             }
-            self.keys.lock().unwrap().insert(id.to_string(), key.to_string());
+            self.keys
+                .lock()
+                .unwrap()
+                .insert(id.to_string(), key.to_string());
             Ok(())
         }
         fn delete(&self, id: &str) {
@@ -507,7 +516,11 @@ mod tests {
     fn plaintext_key_is_stripped_after_a_successful_migration() {
         let path = temp_file();
         let secrets = FakeSecrets::default();
-        fs::write(&path, serde_json::to_string(&[provider("a", "old-plain")]).unwrap()).unwrap();
+        fs::write(
+            &path,
+            serde_json::to_string(&[provider("a", "old-plain")]).unwrap(),
+        )
+        .unwrap();
 
         let store = open(&path, &secrets);
 
@@ -591,7 +604,10 @@ mod tests {
         let mut moved = provider("a", "");
         moved.base_url = "http://localhost:11434/v1".into();
         store.upsert(moved).unwrap();
-        assert_eq!(store.get("a").unwrap().base_url, "http://localhost:11434/v1");
+        assert_eq!(
+            store.get("a").unwrap().base_url,
+            "http://localhost:11434/v1"
+        );
     }
 
     #[test]
@@ -620,11 +636,16 @@ mod tests {
         store.upsert(provider("a", "real-key")).unwrap();
 
         assert_eq!(
-            store.key_for_endpoint("a", "https://example.test/v1/").as_deref(),
+            store
+                .key_for_endpoint("a", "https://example.test/v1/")
+                .as_deref(),
             Some("real-key")
         );
         assert_eq!(store.key_for_endpoint("a", "https://evil.test/v1"), None);
-        assert_eq!(store.key_for_endpoint("missing", "https://example.test/v1"), None);
+        assert_eq!(
+            store.key_for_endpoint("missing", "https://example.test/v1"),
+            None
+        );
     }
 
     #[test]
@@ -655,8 +676,10 @@ mod tests {
     fn rating_updates_only_the_matching_record() {
         let path = temp_file().with_file_name("results.jsonl");
         let log = ResultLog { path: path.clone() };
-        log.append(&json!({"ts": 1, "provider_id": "a", "provider": "A"})).unwrap();
-        log.append(&json!({"ts": 1, "provider_id": "b", "provider": "B"})).unwrap();
+        log.append(&json!({"ts": 1, "provider_id": "a", "provider": "A"}))
+            .unwrap();
+        log.append(&json!({"ts": 1, "provider_id": "b", "provider": "B"}))
+            .unwrap();
         log.append(&json!({"ts": 2, "provider": "Old"})).unwrap();
         fs::write(&path, fs::read_to_string(&path).unwrap() + "not json\n").unwrap();
 
