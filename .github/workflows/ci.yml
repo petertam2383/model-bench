@@ -22,6 +22,10 @@ jobs:
         with:
           node-version: 24
           cache: npm
+      # Key covers rustc version plus Cargo.toml/Cargo.lock; caches dependencies only.
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
       - run: npm ci
       - run: npm test
       # Must precede cargo test: tauri embeds ../dist at compile time.
