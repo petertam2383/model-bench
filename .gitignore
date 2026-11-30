@@ -2,3 +2,10 @@ node_modules/
 dist/
 src-tauri/target/
 src-tauri/gen/
+
+# logs / local env
+*.log
+.env
+.env.*
+!.env.example
+*.local

@@ -26,17 +26,17 @@
 行數唔計 `#[cfg(test)]`。
 
 ```
-index.html (91)     3 tab 骨架
+index.html (107)    3 tab 骨架
 src/main.js (~760)  frontend，單檔按 state/helpers/各 tab/wiring 分段
 src/results-view.js 純函式：篩選、排序、按 run 分組、評分切換
-src/stats.js (44)   純函式：median、summarizeRepeats、clampRepeat、parseRunParams
+src/stats.js (45)   純函式：median、summarizeRepeats、clampRepeat、parseRunParams
 src/challenges.js (~64) 內建題目（動圖 SVG prompt 模板）+ extractSvg/svgDataUrl
-src/styles.css (~103)
+src/styles.css (135)
 src-tauri/src/
   lib.rs             14 個 command（新增 cancel_chat、rate_result）
-  providers.rs (495) OpenAI 兼容 chat（Bearer + /chat/completions）、SSE 解析、
+  providers.rs (562) OpenAI 兼容 chat（Bearer + /chat/completions）、SSE 解析、
                      非串流 fallback、fetch_models、fetch_openrouter_price
-  storage.rs (353)   ProviderStore（key 喺 Windows Credential Manager）、
+  storage.rs (409)   ProviderStore（key 喺 Windows Credential Manager）、
                      ResultLog（JSONL）、CSV/JSON 匯出
 ```
 
