@@ -7,6 +7,8 @@
     "dev": "vite --port 1420 --strictPort",
     "build": "vite build",
     "test": "node --test \"src/**/*.test.js\"",
+    "bench": "python -B bench/run.py",
+    "test:bench": "python -B -m unittest discover -s bench/tests -v",
     "tauri": "tauri"
   },
   "dependencies": {

@@ -62,10 +62,17 @@
         <label class="field">temperature
           <input id="run-temperature" type="number" min="0" step="any" placeholder="不送出" />
         </label>
+        <label class="field">seed
+          <input id="run-seed" type="number" step="1" placeholder="不送出" />
+        </label>
         <button id="run-btn">並行執行</button>
         <button id="stop-all" class="danger hidden">全部停止</button>
       </div>
       <div id="run-output"></div>
+      <h2>任務評測</h2>
+      <p>使用上方勾選的模型比較程式碼審核、長文綜合、截圖判讀、粵語寫作及結構化擷取。每題重複三次，每個模型最多 15 次。報告列出每個品質分的美元成本。</p>
+      <button id="battery-run" disabled>執行三輪評測</button>
+      <pre id="battery-status" aria-live="polite"></pre>
     </section>
 
     <section id="tab-results" class="tab">

@@ -20,13 +20,14 @@ import {
 
 // ---- state ----
 
-// Only endpoints that speak OpenAI-style /chat/completions with a Bearer key.
+// The DeepSeek Messages preset uses its native /v1/messages route.
 const PRESETS = [
   { id: "openai", label: "OpenAI", baseUrl: "https://api.openai.com/v1" },
   { id: "openrouter", label: "OpenRouter", baseUrl: "https://openrouter.ai/api/v1" },
   // Anthropic's OpenAI compatibility layer, not the native /v1/messages API.
   { id: "anthropic", label: "Anthropic (OpenAI 相容層)", baseUrl: "https://api.anthropic.com/v1" },
   { id: "deepseek", label: "DeepSeek", baseUrl: "https://api.deepseek.com/v1" },
+  { id: "deepseek-messages", label: "DeepSeek (Anthropic Messages)", baseUrl: "https://api.deepseek.com/anthropic" },
   { id: "qwen", label: "Qwen (DashScope)", baseUrl: "https://dashscope-intl.aliyuncs.com/compatible-mode/v1" },
   { id: "kimi", label: "Kimi (Moonshot)", baseUrl: "https://api.moonshot.ai/v1" },
   { id: "zhipu", label: "Zhipu GLM", baseUrl: "https://open.bigmodel.cn/api/paas/v4" },
@@ -53,7 +54,7 @@ const escapeHtml = (s) =>
 
 const fmtMs = (v) => (v == null ? "—" : `${Math.round(v)} ms`);
 const fmtTok = (v, est) => (v == null ? "—" : `${v}${est ? "≈" : ""}`);
-const fmtCost = (v) => (v == null ? "—" : `$${v.toFixed(4)}`);
+const fmtCost = (v) => (v == null ? "—" : `≈$${Number(v.toPrecision(4))}`);
 // "~" marks a non-stream whole-call average, not comparable with streaming rates.
 const fmtTps = (v, streamed) =>
   v == null ? "—" : `${streamed === false ? "~" : ""}${v.toFixed(1)}`;
@@ -103,8 +104,8 @@ function renderModelDropdown(filter) {
 function selectModel(m) {
   $("p-model").value = m.id;
   if (!$("p-name").value.trim()) $("p-name").value = m.name || m.id;
-  if (m.price_input) $("p-price-in").value = m.price_input;
-  if (m.price_output) $("p-price-out").value = m.price_output;
+  $("p-price-in").value = m.price_input || "";
+  $("p-price-out").value = m.price_output || "";
   $("model-dropdown").classList.remove("visible");
 }
 
@@ -112,6 +113,13 @@ function clearProviderForm() {
   ["p-name", "p-key", "p-model", "p-price-in", "p-price-out"].forEach(
     (id) => ($(id).value = "")
   );
+}
+
+function resetEndpointPrices() {
+  modelList = [];
+  $("model-dropdown").classList.remove("visible");
+  $("p-price-in").value = "";
+  $("p-price-out").value = "";
 }
 
 function startEditing(p) {
@@ -198,6 +206,7 @@ function renderRunProviders() {
     label.querySelector("input").checked = ticked.has(p.id);
     box.appendChild(label);
   }
+  updateBatteryButton();
 }
 
 async function refreshProviders() {
@@ -247,9 +256,12 @@ async function listModels() {
 
 async function fetchPrice() {
   const model = $("p-model").value.trim();
+  const base = $("p-base").value.trim().replace(/\/+$/, "");
+  if (base !== "https://openrouter.ai/api/v1") return alert("OpenRouter 價格只適用於 OpenRouter 端點。");
   if (!model) return alert("先填 Model ID（OpenRouter 格式，例如 openai/gpt-4o）");
   try {
     const [pin, pout] = await invoke("fetch_price", { model });
+    if (model !== $("p-model").value.trim() || base !== $("p-base").value.trim().replace(/\/+$/, "")) return;
     $("p-price-in").value = pin;
     $("p-price-out").value = pout;
   } catch (e) {
@@ -322,7 +334,7 @@ function stopCard(card) {
 }
 
 // Partial output from a cancelled call is still worth looking at.
-const hasOutput = (r) => !isFailure(r) || (r.status === "cancelled" && r.content);
+const hasOutput = (r) => !isFailure(r) || (["cancelled", "incomplete"].includes(r.status) && r.content);
 
 function renderCardRecords(card) {
   const { div, records, repeat } = card;
@@ -411,7 +423,9 @@ async function runOnce(card, run, base) {
       params: run.params,
       onEvent,
     });
-    return { ...record, status: "ok", ...r };
+    const incomplete = r.finish_reason != null && !["stop", "end_turn", "stop_sequence"].includes(r.finish_reason);
+    return { ...record, ...r, status: incomplete ? "incomplete" : "ok",
+      ...(incomplete ? { error: `回答未完成（${r.finish_reason}）` } : {}) };
   } catch (e) {
     const error = String(e);
     return error === "cancelled"
@@ -436,6 +450,8 @@ async function runProvider(card, run) {
         challenge: run.challenge,
         max_tokens: run.params.max_tokens,
         temperature: run.params.temperature,
+        seed: run.params.seed ?? null,
+        requested_model: card.provider.model,
       });
       card.records.push(record);
       results.push(record);
@@ -464,7 +480,7 @@ async function startRun() {
 
   let params;
   try {
-    params = parseRunParams($("run-max-tokens").value, $("run-temperature").value);
+    params = parseRunParams($("run-max-tokens").value, $("run-temperature").value, $("run-seed").value);
   } catch (e) {
     return alert(e.message);
   }
@@ -498,12 +514,35 @@ async function startRun() {
 
 const stopAll = () => runningCards.forEach(stopCard);
 
+let batteryRunning = false;
+
+function updateBatteryButton() {
+  $("battery-run").disabled = batteryRunning || !$("run-providers").querySelector("input:checked");
+}
+
+async function runBattery() {
+  const ids = [...$("run-providers").querySelectorAll("input:checked")].map(el => el.value);
+  if (!ids.length || batteryRunning) return;
+  batteryRunning = true;
+  updateBatteryButton();
+  const status = $("battery-status");
+  status.textContent = "評測中。每次請求結束後會保存紀錄。";
+  try {
+    status.textContent = await invoke("decision_battery", { ids });
+  } catch (error) {
+    status.textContent = String(error);
+  } finally {
+    batteryRunning = false;
+    updateBatteryButton();
+  }
+}
+
 // ---- results tab ----
 
 let resultsView = "table";
 let resultsSort = { key: "ts", dir: "desc" };
 
-const STATUS_TEXT = { ok: "成功", error: "失敗", cancelled: "已取消" };
+const STATUS_TEXT = { ok: "成功", error: "失敗", cancelled: "已取消", incomplete: "未完成" };
 const stars = (n) => (n ? "★".repeat(n) + "☆".repeat(5 - n) : "—");
 
 function readFilters() {
@@ -693,11 +732,17 @@ function bindEvents() {
 
   $("preset").addEventListener("change", () => {
     const preset = PRESETS.find((p) => p.id === $("preset").value);
-    if (preset) $("p-base").value = preset.baseUrl;
+    if (preset && $("p-base").value !== preset.baseUrl) {
+      $("p-base").value = preset.baseUrl;
+      resetEndpointPrices();
+    }
   });
+  $("p-base").addEventListener("input", resetEndpointPrices);
   $("fetch-price").addEventListener("click", fetchPrice);
   $("list-models").addEventListener("click", listModels);
   $("p-model").addEventListener("input", () => {
+    $("p-price-in").value = "";
+    $("p-price-out").value = "";
     if (modelList.length) renderModelDropdown($("p-model").value);
   });
   document.addEventListener("click", (e) => {
@@ -716,6 +761,8 @@ function bindEvents() {
   $("subject").addEventListener("input", applyChallenge);
 
   $("run-btn").addEventListener("click", startRun);
+  $("run-providers").addEventListener("change", updateBatteryButton);
+  $("battery-run").addEventListener("click", runBattery);
   $("stop-all").addEventListener("click", stopAll);
 
   document.querySelectorAll("#view-toggle button").forEach((b) => {

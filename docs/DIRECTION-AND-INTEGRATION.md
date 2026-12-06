@@ -1,5 +1,7 @@
 # model-bench 定位 + 整合計劃
 
+以下記錄 `4368e4f` 及之前的設計。新版五題決策評測、DeepSeek Messages 及實測限制見[評測規格](DECISION-BATTERY.md)和[本次稽核](../reports/2026-12-01/REPORT.md)。
+
 > 狀態：**已決定方向 A（保持 bench），第 1–5 步已實作**；§5 列出未完成同未驗證嘅嘢。
 > 優先次序：先確保量測可信，唔係先重排 code。
 

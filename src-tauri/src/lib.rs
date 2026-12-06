@@ -111,6 +111,51 @@ fn clear_results(state: tauri::State<AppState>) -> Result<(), String> {
     state.results.clear()
 }
 
+/// The source checkout owns the fixtures and reports. Only selected IDs are
+/// passed to the runner; it reads this app's saved credentials on demand.
+#[tauri::command]
+async fn decision_battery(
+    state: tauri::State<'_, AppState>,
+    ids: Vec<String>,
+) -> Result<String, String> {
+    {
+        let store = state.store.lock().unwrap();
+        if ids.is_empty() || ids.iter().any(|id| store.get(id).is_none()) {
+            return Err("請先勾選已儲存的模型。".into());
+        }
+    }
+    let project = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .ok_or("找不到專案目錄。")?;
+    let runner = project.join("bench/run.py");
+    if !runner.is_file() {
+        return Err(
+            "請在 model-bench 原始碼目錄執行 npm run bench -- run，或從該目錄重新建置桌面程式。"
+                .into(),
+        );
+    }
+    let mut cmd = tokio::process::Command::new("python");
+    cmd.current_dir(project)
+        .env("PYTHONIOENCODING", "utf-8")
+        .arg("-B")
+        .arg(runner)
+        .arg("run")
+        .arg("--show-report");
+    for id in ids {
+        cmd.arg("--provider").arg(id);
+    }
+    #[cfg(windows)]
+    cmd.creation_flags(0x08000000); // CREATE_NO_WINDOW
+    let output = cmd
+        .output()
+        .await
+        .map_err(|e| format!("無法啟動 Python 3.10+：{e}"))?;
+    if !output.status.success() {
+        return Err(String::from_utf8_lossy(&output.stderr).trim().to_string());
+    }
+    Ok(String::from_utf8_lossy(&output.stdout).trim().to_string())
+}
+
 #[tauri::command]
 fn export_results(state: tauri::State<AppState>, format: String) -> Result<String, String> {
     state.results.export(&format)
@@ -172,6 +217,7 @@ pub fn run() {
             append_result,
             list_results,
             clear_results,
+            decision_battery,
             export_results,
             fetch_price,
             fetch_models

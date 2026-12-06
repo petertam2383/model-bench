@@ -28,6 +28,7 @@ jobs:
           workspaces: src-tauri
       - run: npm ci
       - run: npm test
+      - run: npm run test:bench
       # Must precede cargo test: tauri embeds ../dist at compile time.
       - run: npm run build
       - run: cargo test --locked

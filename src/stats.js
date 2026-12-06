@@ -30,7 +30,7 @@ export function clampRepeat(value, max) {
 }
 
 // Blank means "don't send it", so the provider's own default applies.
-export function parseRunParams(maxTokensText, temperatureText) {
+export function parseRunParams(maxTokensText, temperatureText, seedText = "") {
   const maxText = String(maxTokensText).trim();
   const tempText = String(temperatureText).trim();
   const max_tokens = maxText === "" ? null : Number(maxText);
@@ -41,5 +41,9 @@ export function parseRunParams(maxTokensText, temperatureText) {
   if (temperature !== null && (!Number.isFinite(temperature) || temperature < 0)) {
     throw new Error("temperature 必須是不小於 0 的數字");
   }
-  return { max_tokens, temperature };
+  const seed = String(seedText).trim();
+  if (seed && !Number.isSafeInteger(Number(seed))) {
+    throw new Error("seed 必須是安全範圍內的整數");
+  }
+  return seed ? { max_tokens, temperature, seed: Number(seed) } : { max_tokens, temperature };
 }

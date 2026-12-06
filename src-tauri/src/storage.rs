@@ -348,7 +348,7 @@ impl ResultLog {
     }
 }
 
-const CSV_COLUMNS: [&str; 21] = [
+const CSV_COLUMNS: [&str; 23] = [
     "run_id",
     "repeat",
     "challenge",
@@ -368,6 +368,8 @@ const CSV_COLUMNS: [&str; 21] = [
     "cost_usd",
     "max_tokens",
     "temperature",
+    "seed",
+    "requested_model",
     "error",
     "prompt",
 ];

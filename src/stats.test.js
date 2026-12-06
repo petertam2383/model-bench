@@ -51,3 +51,9 @@ test("invalid parameters are rejected", () => {
   assert.throws(() => parseRunParams("", "-1"));
   assert.throws(() => parseRunParams("", "hot"));
 });
+
+test("seed zero is preserved and unsafe or fractional seeds are rejected", () => {
+  assert.deepEqual(parseRunParams("", "", "0"), { max_tokens: null, temperature: null, seed: 0 });
+  assert.throws(() => parseRunParams("", "", "1.25"));
+  assert.throws(() => parseRunParams("", "", "9007199254740993"));
+});

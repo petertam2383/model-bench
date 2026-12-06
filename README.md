@@ -4,14 +4,16 @@
 
 **中文版** | [English](#english)
 
+要決定配額點分，可在 **Run → 執行三輪評測** 使用同一組五題比較模型。先在 Providers 手動輸入密鑰。報告存入專案的 `reports/YYYY-MM-DD/<run>/REPORT.md`，列出每個品質分的美元成本、樣本波動、盲評分數及各題建議。任務評測需要 Python 3.10+ 及原始碼目錄。[評測規格與操作](docs/DECISION-BATTERY.md) · [2026-12-01 稽核及驗證結果](reports/2026-12-01/REPORT.md)
+
 ---
 
 ## 功能
 
 ### Providers
 
-- **OpenAI 相容端點**：一律走 `{base_url}/chat/completions` + Bearer key，沒有原生 Anthropic / Gemini / Ollama adapter
-- **10 個 preset**：OpenAI、OpenRouter、Anthropic（OpenAI 相容層）、DeepSeek、Qwen、Kimi、Zhipu GLM、Groq、Mistral、xAI；其他相容端點選 Custom 自填 Base URL
+- 一般端點使用 OpenAI 相容的 `/chat/completions`。DeepSeek 另有 Anthropic Messages preset，使用非串流 `/anthropic/v1/messages`。
+- 11 個 preset 涵蓋 OpenAI、OpenRouter、Anthropic（OpenAI 相容層）、DeepSeek（兩種協定）、Qwen、Kimi、Zhipu GLM、Groq、Mistral、xAI。其他相容端點可選 Custom。
 - **新增 / 編輯 / 複製 / 刪除**：編輯時 key 留空即沿用；複製會連 key 一起複製
 - **列出模型**：拉 `{base_url}/models`，可過濾、點選帶入；回應含價格（如 OpenRouter）時一併填入
 - **抓 OpenRouter 價格**：以 OpenRouter 格式的 Model ID 查價，也可手動填每 1M token 的輸入 / 輸出價
@@ -22,14 +24,14 @@
 - **即時串流**：卡片顯示「等待回應 / 思考中 / 生成中」、字數與秒數，原文邊收邊顯示
 - **取消**：每張卡可「停止」，也可「全部停止」。會中斷進行中的請求、不再跑剩餘重複次數；已收到的回答會保留，記為「已取消」，不計入中位數
 - **重複 1–20 次**：同一 provider 逐次跑，並顯示成功次數與 TTFT / 總耗時 / tok/s 中位數
-- **可選 `max_tokens` / `temperature`**：留空就不送出
+- 自訂 Run 可填 `max_tokens`、`temperature` 及 `seed`。Messages 的輸出上限預設為 1024，seed 請留空。
 - **自訂 prompt 或內建動圖題目**：踩單車、走路、單車⇄走路切換，主角可自訂（預設「一個機械人」）
 - **SVG 預覽**：回答含完整 `<svg>` 時直接播放；以 `<img>` 載入，SVG 內的 script 不會執行
 
 ### Results
 
 - **表格 / 畫廊**：表格可撳欄頭排序，點列看輸出；畫廊按 run 分組並排播放 SVG，點圖看原文
-- **評分**：畫廊每格 1–5 星，再撳同一粒星清除；評分由人手給，沒有自動評分
+- 畫廊沿用人手 1–5 星。任務評測另提供自動得分和盲評表。
 - **篩選**：Provider、題目、狀態（成功 / 失敗或已取消 / 已評分 / 未評分）、文字搜尋（provider / model / prompt）
 - **匯出**：CSV（UTF-8 BOM、防公式注入，不含回答內容）或 JSON（完整紀錄），存到「下載」資料夾；匯出的是全部紀錄，不受篩選影響
 - **清除紀錄**：一次清除全部歷史
@@ -43,7 +45,7 @@
 | 總耗時 | 產生結果的那次請求的總時間 |
 | tok/s | 輸出 token ÷（首個輸出 → 結束）。非串流時是整次呼叫的平均，前面加 `~`，不可與串流值直接比較，也不計入中位數 |
 | in / out tok | provider 回報的 usage。out 沒有回報時以 **CJK 加權**估算並標 `≈`：每個 CJK 字（漢字、假名、諺文）算 1 token，其他每 4 字元算 1 token；in 不估算，顯示 `—` |
-| 成本 | 按所填價格計算；token 為估算值、沒有回報或沒填價格時顯示 `—` |
+| 自訂 Run 成本 | `≈$` 表示按兩項手填單價估算。任何一邊缺價、用量未回報或只屬估算時顯示 `—`。 |
 
 - **估算的 token 只供顯示**，不用來計 tok/s 或成本。
 - 端點以 400 / 422 拒絕串流請求時，自動改用非串流重送並重新計時；其他錯誤（401、429、5xx…）不重試。
@@ -85,6 +87,7 @@ npm run tauri build
 
 ```powershell
 npm test           # 前端純函式
+npm run test:bench # 評分、計價及本機端到端檢查
 npm run build      # cargo test 編譯時需要 dist/
 cd src-tauri
 cargo test --locked
@@ -152,14 +155,16 @@ model-bench/
 
 # Model Bench (English)
 
+For quota decisions, enter credentials in **Providers**, select models in **Run** and click **執行三輪評測**. Five matched tasks produce a dated report with USD per quality point, sample variance and a blind scoring sheet. The battery uses Python 3.10+ and the source checkout. [Battery protocol and CLI](docs/DECISION-BATTERY.md) · [December 1 audit and live evidence](reports/2026-12-01/REPORT.md)
+
 A Windows desktop app for **benchmarking AI models side-by-side**: send one prompt to multiple providers in parallel and compare answers, speed (TTFT / tok/s), token usage, and cost. Each call sends a single user message; there is no multi-turn chat. The UI is in Chinese.
 
 ## Features
 
 ### Providers
 
-- **OpenAI-compatible endpoints**: always `{base_url}/chat/completions` with a Bearer key; no native Anthropic / Gemini / Ollama adapter
-- **10 presets**: OpenAI, OpenRouter, Anthropic (OpenAI compatibility layer), DeepSeek, Qwen, Kimi, Zhipu GLM, Groq, Mistral, xAI; use Custom with your own Base URL for any other compatible endpoint
+- Most endpoints use OpenAI-compatible Chat Completions. The DeepSeek Anthropic preset calls the non-streaming Messages endpoint.
+- Eleven presets cover OpenAI, OpenRouter, Anthropic's OpenAI compatibility layer, DeepSeek (two protocols), Qwen, Kimi, Zhipu GLM, Groq, Mistral and xAI. Custom accepts another compatible base URL.
 - **Add / edit / duplicate / delete**: a blank key keeps the stored one when editing; duplicating copies the key too
 - **List models**: pulls `{base_url}/models` into a filterable dropdown, and fills in pricing when the response carries it (e.g. OpenRouter)
 - **Fetch OpenRouter price**: looks up an OpenRouter-style model ID; you can also enter input / output prices per 1M tokens by hand
@@ -170,14 +175,14 @@ A Windows desktop app for **benchmarking AI models side-by-side**: send one prom
 - **Live streaming**: cards show waiting / thinking / generating with character count and elapsed time, and the answer as it arrives
 - **Cancel**: stop one card or all of them. The in-flight request is dropped and remaining repeats are skipped; the answer received so far is kept, logged as cancelled, and left out of medians
 - **Repeat 1–20 times**: one at a time per provider, with success count and median TTFT / total time / tok/s
-- **Optional `max_tokens` / `temperature`**: left out of the request when blank
+- Custom runs accept optional `max_tokens`, `temperature` and `seed`. Messages uses an output limit of 1024 when blank and requires an omitted seed.
 - **Custom prompt or built-in animated-SVG challenges**: bicycle, walking, bicycle⇄walking, with a configurable subject (a robot by default)
 - **SVG preview**: a complete `<svg>` in the answer plays in place; it is loaded through `<img>`, so scripts inside it do not run
 
 ### Results
 
 - **Table / gallery**: sort the table by column header and click a row for its output; the gallery groups by run and plays SVGs side by side, click one for its source
-- **Rating**: 1–5 stars per gallery tile, click the same star again to clear; ratings are manual, there is no automatic scoring
+- Gallery tiles use manual 1–5 star ratings. The decision battery provides automated checks and a separate blind review.
 - **Filters**: provider, challenge, status (succeeded / failed or cancelled / rated / unrated), and text search over provider / model / prompt
 - **Export**: CSV (UTF-8 BOM, formula-injection safe, without answer text) or JSON (full records) to the Downloads folder; always exports everything, regardless of filters
 - **Clear**: wipes the whole history
@@ -191,7 +196,7 @@ A Windows desktop app for **benchmarking AI models side-by-side**: send one prom
 | Total time | Wall time of the request that produced the result |
 | tok/s | Output tokens ÷ (first output → end). Non-stream results are a whole-call average, marked `~`, not comparable with streaming values and left out of medians |
 | in / out tok | Usage as reported by the provider. Missing output counts are estimated with **CJK weighting** and marked `≈`: one token per CJK character (Han, kana, Hangul) and one per four other characters. Missing input counts are not estimated and show `—` |
-| Cost | Computed from the prices you enter; `—` when tokens are estimated or unreported, or no price is set |
+| Custom run cost | `≈$` uses the two configured flat rates. An unknown rate or unreported/estimated token count gives `—`. |
 
 - **Estimated token counts are display-only** and never feed into tok/s or cost.
 - If an endpoint rejects the streaming request with 400 / 422, it is resent without streaming and timed afresh. Other errors (401, 429, 5xx…) are not retried.
@@ -233,6 +238,7 @@ npm run tauri build
 
 ```powershell
 npm test           # frontend pure functions
+npm run test:bench # scoring, pricing and loopback end-to-end checks
 npm run build      # cargo test needs dist/ at compile time
 cd src-tauri
 cargo test --locked

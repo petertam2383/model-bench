@@ -29,6 +29,7 @@ pub struct Provider {
 pub struct ChatParams {
     pub max_tokens: Option<u32>,
     pub temperature: Option<f64>,
+    pub seed: Option<i64>,
 }
 
 /// Live output pushed to the frontend while a stream is running.
@@ -43,6 +44,7 @@ pub enum StreamEvent {
 pub struct ChatResult {
     pub content: String,
     pub model: String,
+    pub finish_reason: Option<String>,
     /// time to the first output token of any kind, reasoning included (ms);
     /// None on non-stream fallback
     pub ttft_ms: Option<u128>,
@@ -68,6 +70,7 @@ pub struct ChatResult {
 fn http_client(timeout: Duration) -> Result<reqwest::Client, String> {
     reqwest::Client::builder()
         .connect_timeout(CONNECT_TIMEOUT)
+        .redirect(reqwest::redirect::Policy::none())
         .timeout(timeout)
         .build()
         .map_err(|e| format!("client error: {e}"))
@@ -92,6 +95,9 @@ fn request_body(
     }
     if let Some(temperature) = params.temperature {
         body["temperature"] = temperature.into();
+    }
+    if let Some(seed) = params.seed {
+        body["seed"] = seed.into();
     }
     body
 }
@@ -136,6 +142,9 @@ fn parameter_hint(status: reqwest::StatusCode, params: &ChatParams) -> String {
     if params.temperature.is_some() {
         sent.push("temperature");
     }
+    if params.seed.is_some() {
+        sent.push("seed");
+    }
     if sent.is_empty() {
         return String::new();
     }
@@ -173,7 +182,7 @@ impl SseDecoder {
 fn sse_payload(line: &[u8]) -> Option<String> {
     let line = String::from_utf8_lossy(line);
     let data = line.trim().strip_prefix("data:")?.trim();
-    (!data.is_empty() && data != "[DONE]").then(|| data.to_string())
+    (!data.is_empty()).then(|| data.to_string())
 }
 
 /// Collects one streamed response from its decoded events.
@@ -187,13 +196,18 @@ struct StreamAccumulator {
     prompt_tokens: Option<u64>,
     completion_tokens: Option<u64>,
     saw_event: bool,
+    done: bool,
+    finish_reason: Option<String>,
 }
 
 impl StreamAccumulator {
     fn apply(&mut self, data: &str, elapsed_ms: u128) -> Result<(), String> {
-        let Ok(json) = serde_json::from_str::<serde_json::Value>(data) else {
+        if data == "[DONE]" {
+            self.done = true;
             return Ok(());
-        };
+        }
+        let json = serde_json::from_str::<serde_json::Value>(data)
+            .map_err(|_| "invalid JSON in stream data".to_string())?;
         self.saw_event = true;
         // Providers can report a failure inside an HTTP 200 stream.
         if !json["error"].is_null() {
@@ -217,6 +231,9 @@ impl StreamAccumulator {
                 .or(self.completion_tokens);
         }
         let delta = &json["choices"][0]["delta"];
+        if let Some(reason) = json["choices"][0]["finish_reason"].as_str() {
+            self.finish_reason = Some(reason.to_owned());
+        }
         // Field name varies by provider; reasoning tokens count towards
         // completion_tokens, so they must count towards the timing window too.
         let reasoning = ["reasoning_content", "reasoning"]
@@ -260,6 +277,11 @@ pub async fn chat_completion(
 /// Error text for a user-cancelled call; the frontend matches on it.
 pub const CANCELLED: &str = "cancelled";
 
+fn messages_base(base: &str) -> bool {
+    let base = base.trim_end_matches('/');
+    base.ends_with("/anthropic") || base.ends_with("/anthropic/v1")
+}
+
 async fn run_chat(
     provider: &Provider,
     prompt: &str,
@@ -272,6 +294,26 @@ async fn run_chat(
         provider.base_url.trim_end_matches('/')
     );
     let client = http_client(timeout)?;
+    if messages_base(&provider.base_url) {
+        if params.seed.is_some() {
+            return Err("Anthropic Messages 不支援 seed，請留空。".into());
+        }
+        let base = provider.base_url.trim_end_matches('/');
+        let suffix = if base.ends_with("/v1") {
+            "/messages"
+        } else {
+            "/v1/messages"
+        };
+        return chat_nonstream(
+            provider,
+            prompt,
+            params,
+            &client,
+            &format!("{base}{suffix}"),
+            timeout,
+        )
+        .await;
+    }
     let started = Instant::now();
 
     let mut resp = client
@@ -309,6 +351,9 @@ async fn run_chat(
     if !stream.saw_event {
         return Err("empty response: no stream events received".to_string());
     }
+    if stream.content.trim().is_empty() {
+        return Err("empty response: no answer text".to_string());
+    }
 
     let latency_ms = started.elapsed().as_millis();
     let model = stream.model.unwrap_or_else(|| provider.model.clone());
@@ -317,6 +362,9 @@ async fn run_chat(
         Measured {
             content: stream.content,
             model,
+            finish_reason: stream
+                .finish_reason
+                .or_else(|| (!stream.done).then(|| "interrupted".into())),
             streamed: true,
             ttft_ms: stream.ttft_ms,
             first_content_ms: stream.first_content_ms,
@@ -360,10 +408,15 @@ async fn chat_nonstream(
     timeout: Duration,
 ) -> Result<ChatResult, String> {
     let started = Instant::now();
-    let resp = client
-        .post(url)
-        .bearer_auth(&provider.api_key)
-        .json(&request_body(provider, prompt, params, false))
+    let native = messages_base(&provider.base_url);
+    let mut payload = request_body(provider, prompt, params, false);
+    let mut request = client.post(url).bearer_auth(&provider.api_key);
+    if native {
+        request = request.header("anthropic-version", "2023-06-01");
+        payload["max_tokens"] = params.max_tokens.unwrap_or(1024).into();
+    }
+    let resp = request
+        .json(&payload)
         .send()
         .await
         .map_err(|e| transport_error(e, timeout))?;
@@ -379,10 +432,45 @@ async fn chat_nonstream(
     let body: serde_json::Value =
         serde_json::from_str(&text).map_err(|e| format!("bad json: {e}"))?;
     let latency_ms = started.elapsed().as_millis();
-    let content = body["choices"][0]["message"]["content"]
-        .as_str()
-        .unwrap_or_default()
-        .to_string();
+    if !body["error"].is_null() {
+        return Err("provider returned an error envelope".into());
+    }
+    let usage = &body["usage"];
+    let (content, finish_reason, prompt_tokens, completion_tokens) = if native {
+        let text: String = body["content"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|block| block["type"] == "text")
+            .filter_map(|block| block["text"].as_str())
+            .collect();
+        let input = usage["input_tokens"]
+            .as_u64()
+            .and_then(|n| n.checked_add(usage["cache_read_input_tokens"].as_u64().unwrap_or(0)))
+            .and_then(|n| {
+                n.checked_add(usage["cache_creation_input_tokens"].as_u64().unwrap_or(0))
+            });
+        (
+            text,
+            body["stop_reason"].as_str(),
+            input,
+            usage["output_tokens"].as_u64(),
+        )
+    } else {
+        let choice = &body["choices"][0];
+        (
+            choice["message"]["content"]
+                .as_str()
+                .unwrap_or_default()
+                .to_owned(),
+            choice["finish_reason"].as_str(),
+            usage["prompt_tokens"].as_u64(),
+            usage["completion_tokens"].as_u64(),
+        )
+    };
+    if content.trim().is_empty() {
+        return Err("empty response: no answer text".into());
+    }
     let model = body["model"]
         .as_str()
         .unwrap_or(&provider.model)
@@ -392,12 +480,13 @@ async fn chat_nonstream(
         Measured {
             content,
             model,
+            finish_reason: finish_reason.map(str::to_owned),
             streamed: false,
             ttft_ms: None,
             first_content_ms: None,
             latency_ms,
-            prompt_tokens: body["usage"]["prompt_tokens"].as_u64(),
-            completion_tokens: body["usage"]["completion_tokens"].as_u64(),
+            prompt_tokens,
+            completion_tokens,
         },
     ))
 }
@@ -405,6 +494,7 @@ async fn chat_nonstream(
 struct Measured {
     content: String,
     model: String,
+    finish_reason: Option<String>,
     streamed: bool,
     ttft_ms: Option<u128>,
     first_content_ms: Option<u128>,
@@ -437,6 +527,7 @@ fn build_result(provider: &Provider, measured: Measured) -> ChatResult {
     let Measured {
         content,
         model,
+        finish_reason,
         streamed,
         ttft_ms,
         first_content_ms,
@@ -462,7 +553,7 @@ fn build_result(provider: &Provider, measured: Measured) -> ChatResult {
 
     let cost_usd = match (prompt_tokens, completion_tokens) {
         (Some(pin), Some(pout))
-            if !tokens_estimated && (provider.price_input > 0.0 || provider.price_output > 0.0) =>
+            if !tokens_estimated && provider.price_input > 0.0 && provider.price_output > 0.0 =>
         {
             Some(
                 pin as f64 * provider.price_input / 1e6 + pout as f64 * provider.price_output / 1e6,
@@ -474,6 +565,7 @@ fn build_result(provider: &Provider, measured: Measured) -> ChatResult {
     ChatResult {
         content,
         model,
+        finish_reason,
         ttft_ms,
         first_content_ms,
         latency_ms,
@@ -499,7 +591,13 @@ pub struct ModelInfo {
 /// (Anthropic style) so Anthropic's endpoint works too.
 /// OpenRouter entries also carry official pricing → auto-filled.
 pub async fn fetch_models(base_url: &str, api_key: &str) -> Result<Vec<ModelInfo>, String> {
-    let url = format!("{}/models", base_url.trim_end_matches('/'));
+    let base = base_url.trim_end_matches('/');
+    let url = match base {
+        "https://api.deepseek.com/anthropic" | "https://api.deepseek.com/anthropic/v1" => {
+            "https://api.deepseek.com/models".to_owned()
+        }
+        _ => format!("{base}/models"),
+    };
     let resp = http_client(METADATA_TIMEOUT)?
         .get(&url)
         .bearer_auth(api_key)
@@ -592,6 +690,7 @@ mod tests {
         Measured {
             content: "answer".into(),
             model: "m".into(),
+            finish_reason: Some("stop".into()),
             streamed: true,
             ttft_ms: Some(1000),
             first_content_ms: Some(3000),
@@ -615,11 +714,11 @@ mod tests {
     }
 
     #[test]
-    fn decoder_skips_done_and_non_data_lines_and_returns_unterminated_tail() {
+    fn decoder_keeps_done_and_returns_unterminated_tail() {
         let mut decoder = SseDecoder::default();
         let payloads =
             decoder.feed(b": comment\r\nevent: x\r\ndata: [DONE]\r\n\r\ndata: {\"a\":1}");
-        assert!(payloads.is_empty());
+        assert_eq!(payloads, vec!["[DONE]"]);
         assert_eq!(decoder.finish(), Some("{\"a\":1}".to_string()));
     }
 
@@ -689,6 +788,18 @@ mod tests {
     }
 
     #[test]
+    fn a_missing_half_of_the_rate_card_cannot_be_treated_as_free() {
+        let mut p = provider("x");
+        p.price_input = 5.0;
+        assert_eq!(build_result(&p, measured()).cost_usd, None);
+        p.price_output = 2.0;
+        let estimated = build_result(&p, measured()).cost_usd.unwrap();
+        assert!((estimated - 0.00085).abs() < 1e-12);
+        p.price_input = 0.0;
+        assert_eq!(build_result(&p, measured()).cost_usd, None);
+    }
+
+    #[test]
     fn estimate_counts_cjk_characters_individually() {
         assert_eq!(estimate_tokens("這是十個中文字測試用"), 10);
         assert_eq!(estimate_tokens("abcdefgh"), 2);
@@ -705,10 +816,12 @@ mod tests {
         let params = ChatParams {
             max_tokens: Some(64),
             temperature: Some(0.0),
+            seed: Some(42),
         };
         let set = request_body(&p, "hi", &params, true);
         assert_eq!(set["max_tokens"], 64);
         assert_eq!(set["temperature"], 0.0);
+        assert_eq!(set["seed"], 42);
         assert_eq!(set["stream"], true);
     }
 
@@ -854,6 +967,32 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn native_messages_uses_text_blocks_and_counts_cached_input_once() {
+        let (base, sent) = serve(vec![Reply::new("200 OK", r#"{"model":"m","stop_reason":"end_turn","content":[{"type":"thinking","thinking":"hidden"},{"type":"text","text":"OK"}],"usage":{"input_tokens":3,"cache_read_input_tokens":7,"cache_creation_input_tokens":2,"output_tokens":4}}"#)]).await;
+        let r = call(&format!("{base}/anthropic")).await.unwrap();
+        assert_eq!(r.content, "OK");
+        assert_eq!(r.prompt_tokens, Some(12));
+        assert_eq!(r.completion_tokens, Some(4));
+        assert!(!r.streamed);
+        assert_eq!(r.finish_reason.as_deref(), Some("end_turn"));
+        let payload: serde_json::Value = serde_json::from_str(&sent.lock().unwrap()[0]).unwrap();
+        assert_eq!(payload["max_tokens"], 1024);
+        assert!(payload.get("stream_options").is_none());
+    }
+
+    #[tokio::test]
+    async fn eof_without_a_terminal_marker_keeps_the_answer_as_interrupted() {
+        let (base, _) = serve(vec![Reply::new(
+            "200 OK",
+            "data: {\"choices\":[{\"delta\":{\"content\":\"half\"}}]}\n\n",
+        )])
+        .await;
+        let r = call(&base).await.unwrap();
+        assert_eq!(r.content, "half");
+        assert_eq!(r.finish_reason.as_deref(), Some("interrupted"));
+    }
+
+    #[tokio::test]
     async fn rejected_stream_falls_back_and_times_only_the_second_request() {
         let (base, bodies) = serve(vec![
             Reply {
@@ -903,6 +1042,7 @@ mod tests {
         let params = ChatParams {
             max_tokens: Some(16),
             temperature: Some(0.0),
+            seed: None,
         };
         let err = run_chat(
             &provider(&base),
@@ -933,6 +1073,7 @@ mod tests {
         let params = ChatParams {
             max_tokens: Some(16),
             temperature: None,
+            seed: None,
         };
         assert_eq!(
             parameter_hint(reqwest::StatusCode::UNAUTHORIZED, &params),
@@ -1047,6 +1188,7 @@ mod tests {
         let params = ChatParams {
             max_tokens: Some(16),
             temperature: Some(0.5),
+            seed: None,
         };
         run_chat(
             &provider(&base),

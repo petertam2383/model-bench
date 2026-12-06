@@ -1,0 +1,22 @@
+{
+  "verified_on": "2026-12-01",
+  "source": "https://api-docs.deepseek.com/quick_start/pricing/",
+  "image_usage_source": "https://api-docs.deepseek.com/quick_start/token_usage/",
+  "calendar_source": "https://www.beijing.gov.cn/cs/gncs/zcwj/202603/t20260327_4568275.html",
+  "holidays": {
+    "2026": [["01-01", "01-03"], ["02-15", "02-23"], ["04-04", "04-06"], ["05-01", "05-05"], ["06-19", "06-21"], ["09-25", "09-27"], ["10-01", "10-07"]]
+  },
+  "peak_windows_utc": [[1, 4], [6, 10]],
+  "models": {
+    "deepseek-flash": {
+      "version": "deepseek-v4.1-flash-1017",
+      "off_peak": {"input": 0.15, "cached_input": 0.003, "output": 0.6},
+      "peak": {"input": 0.3, "cached_input": 0.006, "output": 1.2}
+    },
+    "deepseek-v4-pro": {
+      "version": "deepseek-v4-pro-0813",
+      "off_peak": {"input": 0.66, "cached_input": 0.022, "output": 1.98},
+      "peak": {"input": 1.32, "cached_input": 0.044, "output": 3.96}
+    }
+  }
+}
